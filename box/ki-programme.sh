@@ -104,5 +104,8 @@ fi
 echo "   codex $("$ZIEL/bin/codex" --version 2>/dev/null | tail -1), gemini $("$ZIEL/bin/gemini" --version 2>/dev/null | tail -1)"
 
 # Sprachnachrichten auf dem Server selbst (box/sprache.sh). Scheitert es, läuft das Update trotzdem weiter, und der
-# Assistent sagt der Person, warum er Sprachnachrichten noch nicht abhören kann.
-bash "$(dirname "$0")/sprache.sh" || echo "   Sprachnachrichten fehlen noch, nächster Versuch beim nächsten Lauf" >&2
+# Assistent sagt der Person, warum er Sprachnachrichten noch nicht abhören kann. Die Ersteinrichtung eines eigenen
+# Servers (box/selbst.sh) setzt OHNE_SPRACHE und holt es nach, wenn der Assistent schon läuft.
+if [ -z "${OHNE_SPRACHE:-}" ]; then
+  bash "$(dirname "$0")/sprache.sh" || echo "   Sprachnachrichten fehlen noch, nächster Versuch beim nächsten Lauf" >&2
+fi

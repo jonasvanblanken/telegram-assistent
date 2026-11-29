@@ -100,7 +100,7 @@ chmod 600 /etc/pearl-kit/box.env
 # Release-Schlüssel für die Updates (box/selbst-aktualisieren.sh). Dieser Stand ist vertraut: die Cloud-config hat ihn
 # per SHA festgelegt. Die Kopie liegt außerhalb der Quelle, ein geholter Stand kann sie nicht ändern.
 install -m 644 -o root -g root "$KIT_QUELLE/box/release-signers" /etc/pearl-kit/release-signers
-bash "$KIT_QUELLE/box/einrichten.sh"   # mit Google-Dienst, die Google-App legt die Person selbst an
+OHNE_SPRACHE=1 bash "$KIT_QUELLE/box/einrichten.sh"   # mit Google-Dienst; Sprachnachrichten erst nach dem Start (unten)
 bash "$KIT_QUELLE/box/metadaten-sperre.sh"   # Cloud-config mit dem Bot-Token nur für root
 
 SCHRITT="Sichere Verbindung"
@@ -136,6 +136,9 @@ SELBST=1 NEU_TG_TOKEN="$TG_TOKEN" NEU_EINLADUNG="$EINLADUNG" NEU_KITS="$AUSSTATT
 
 SCHRITT="Abschluss"
 rm -f "$ENVDATEI"
+# Sprachnachrichten (rund 900 MB) erst jetzt: Der Assistent läuft schon, die Person wartet nicht darauf. Scheitert es,
+# versucht box/selbst-aktualisieren.sh es neu, und der Assistent sagt bis dahin, warum er nicht zuhören kann.
+bash /opt/pearl-kit/box/sprache.sh || echo "   Sprachnachrichten fehlen noch, der Server versucht es später neu" >&2
 echo "Fertig: $(date -Is)"
 # Die Beschreibung „Dein persönlicher Assistent …“ hat assistent.py beim Start gesetzt, das ist das Fertig-Signal.
 # Falls Telegram das beim Start gedrosselt hat, hier noch einmal:
