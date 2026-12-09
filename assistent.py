@@ -2317,8 +2317,8 @@ def server_ip():
 # QR-Code laufen über die Seite /whatsapp der Einrichtungsseite (pforte.py), die den Code von der Bridge auf 127.0.0.1
 # holt. Einmal bietet der Assistent WhatsApp von selbst an (wa_anbieten), danach nur noch auf /whatsapp.
 
-WA_DIR = os.environ.get("ASSISTENT_WA_DIR") or "/var/lib/pearl-kit/whatsapp"
-WA_API = os.environ.get("ASSISTENT_WA_API") or "http://127.0.0.1:8080/api"
+WA_DIR = kit.WA_DIR
+WA_API = os.environ.get("ASSISTENT_WA_API")   # nur Tests, sonst wa_api()
 WA_UNIT = os.environ.get("ASSISTENT_WA_UNIT") or "/etc/systemd/system/assistent-whatsapp.path"
 WA_AUFTRAG = os.path.join(STATE_DIR, "whatsapp-auftrag")
 WA_QR_ZEIT = 30 * 60             # so lange wartet der Server auf den Scan
@@ -2368,10 +2368,15 @@ def wa_auftrag(was):
     os.replace(WA_AUFTRAG + ".tmp", WA_AUFTRAG)   # erst jetzt sieht der Path-Unit die Datei
 
 
+def wa_api():
+    """REST-API der Bridge. Den Port legt box/whatsapp.sh fest (kit.wa_port), meist 8080."""
+    return WA_API or f"http://127.0.0.1:{kit.wa_port('bridge', 8080)}/api"
+
+
 def wa_qr():
     """Aktueller QR-Code der Bridge als Text, sonst ""."""
     try:
-        r = requests.get(f"{WA_API}/auth/qr", timeout=5)
+        r = requests.get(f"{wa_api()}/auth/qr", timeout=5)
         return (r.json().get("qr_code") or "") if r.ok else ""
     except Exception:
         return ""
@@ -2381,7 +2386,7 @@ def wa_bridge_zustand():
     """Live-Zustand der Bridge (auth_state aus /api/status): paired, qr_pending, pairing_pending, logged_out, …
     oder "" ohne Antwort."""
     try:
-        r = requests.get(f"{WA_API}/status", timeout=5)
+        r = requests.get(f"{wa_api()}/status", timeout=5)
         return str((r.json() or {}).get("auth_state") or "") if r.ok else ""
     except Exception:   # noqa: BLE001  Bridge aus oder kaputt: wie keine Antwort
         return ""
@@ -2396,7 +2401,7 @@ def wa_nummer(nummer):
     if not re.fullmatch(r"\+[1-9][0-9]{6,14}", ziffern):
         return "", "Bitte mit Ländervorwahl, zum Beispiel +49 170 1234567."
     try:
-        r = requests.post(f"{WA_API}/auth/pair-phone", json={"phone_number": ziffern}, timeout=40)
+        r = requests.post(f"{wa_api()}/auth/pair-phone", json={"phone_number": ziffern}, timeout=40)
         d = r.json() if r.content else {}
     except (requests.RequestException, ValueError) as e:
         log(f"WhatsApp: Kopplungscode nicht geholt ({type(e).__name__})")
@@ -2493,7 +2498,9 @@ def wa_seitenstand():
             return {"schritt": "baut"}
         if stand == "bereit":
             code = wa_qr()
-            if not code and wa_bridge_zustand() == "pairing_pending":   # Kopplung per Telefonnummer läuft
+            # Kopplung per Telefonnummer läuft, oder die Bridge holt nach rund drei Minuten neue Codes (fünf Sekunden
+            # ohne Code): die Seite bleibt beim QR-Schritt, statt kurz „Ich richte WhatsApp ein“ zu zeigen
+            if not code and wa_bridge_zustand() in ("pairing_pending", "timed_out"):
                 return {"schritt": "qr"}
             try:
                 return {"schritt": "qr", "qr": wa_qr_bild(code)} if code else {"schritt": "baut"}

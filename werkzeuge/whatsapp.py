@@ -11,7 +11,8 @@
     whatsapp.py abschalten                  Zeitpläne und Token weg, config aus; die Notizen in whatsapp/ bleiben
 
 Der Server (box/whatsapp.sh) betreibt eine WhatsApp-Bridge als verknüpftes Gerät und einen rein lesenden Connector
-auf 127.0.0.1:8081. Das Token legt root in /var/lib/pearl-kit/whatsapp/token ab, `einrichten` übernimmt es in
+auf 127.0.0.1:8081 (war der Port belegt, steht der gewählte in /var/lib/pearl-kit/whatsapp/ports). Das Token
+legt root in /var/lib/pearl-kit/whatsapp/token ab, `einrichten` übernimmt es in
 secrets.env.
 
 Warum chatweise: `list_messages_since` liefert die NEUESTEN n Nachrichten. Liegt mehr als eine volle Nacht zwischen
@@ -46,7 +47,7 @@ REPORT_MD = os.path.join(BRAIN, "Sweep-Report.md")
 DELTA = os.path.join(BRAIN, ".sweep", "delta.json")      # in home/, aber per .gitignore draußen
 ZUSTAND = os.path.join(kit.STATE_DIR, "whatsapp", "queue.json")
 VORLAGE = os.path.join(KIT, "vorlage", "whatsapp")
-MCP_URL = os.environ.get("WHATSAPP_MCP_URL") or "http://127.0.0.1:8081/mcp/"
+MCP_URL = os.environ.get("WHATSAPP_MCP_URL") or f"http://127.0.0.1:{kit.wa_port('mcp', 8081)}/mcp/"
 TOKEN_DATEI = os.environ.get("WHATSAPP_TOKEN_DATEI") or "/var/lib/pearl-kit/whatsapp/token"
 MAX_CHATS = 25
 MAX_NACHR_JE_CHAT = 150   # neueste Nachrichten je Chat im Delta (gezählt wird alles)

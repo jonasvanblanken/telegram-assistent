@@ -154,6 +154,24 @@ def lies_secrets(pfad=SECRETS):
     return out
 
 
+WA_DIR = os.environ.get("ASSISTENT_WA_DIR") or "/var/lib/pearl-kit/whatsapp"
+
+
+def wa_port(name, standard):
+    """Port der WhatsApp-Bridge ("bridge") oder des Connectors ("mcp") auf 127.0.0.1. box/whatsapp.sh wählt beide beim
+    ersten Einrichten (8080 und 8081, belegt: der nächste freie) und schreibt sie nach WA_DIR/ports, Zeilen name=port.
+    Ohne Datei der Standard."""
+    try:
+        with open(os.path.join(WA_DIR, "ports"), encoding="utf-8") as f:
+            for zeile in f:
+                k, _, v = zeile.strip().partition("=")
+                if k == name and v.isdigit():
+                    return int(v)
+    except OSError:
+        pass
+    return standard
+
+
 def lou_url():
     """Adresse von Lou, ASSISTENT_LOU_URL nur für Tests."""
     return (os.environ.get("ASSISTENT_LOU_URL") or LOU_STANDARD).rstrip("/")

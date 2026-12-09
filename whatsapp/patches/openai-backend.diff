@@ -1,3 +1,18 @@
+diff --git a/whatsapp-bridge/auth.go b/whatsapp-bridge/auth.go
+index cbfac91..cdbe2e5 100644
+--- a/whatsapp-bridge/auth.go
++++ b/whatsapp-bridge/auth.go
+@@ -315,7 +315,9 @@ func (b *Bridge) RequestPairingCode(ctx context.Context, phone string) (string,
+ 	if len(digits) < 7 {
+ 		return "", fmt.Errorf("phone_number must include country code, e.g. +15551234567")
+ 	}
+-	code, err := b.client.PairPhone(ctx, digits, true, whatsmeow.PairClientChrome, "Chrome (whatsapp-mcp)")
++	// whatsmeow: the display name must be "Browser (OS)" with a common OS, otherwise WhatsApp answers 400.
++	// "Chrome (whatsapp-mcp)" got exactly that; upstream fixed it the same way after v0.4.1 (6951d5d).
++	code, err := b.client.PairPhone(ctx, digits, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+ 	if err != nil {
+ 		return "", err
+ 	}
 diff --git a/whatsapp-bridge/config.go b/whatsapp-bridge/config.go
 index acd9499..f3e08d9 100644
 --- a/whatsapp-bridge/config.go

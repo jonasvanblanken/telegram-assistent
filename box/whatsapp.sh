@@ -19,12 +19,18 @@
 # Bridge: adelaidasofia/whatsapp-mcp (MIT), Tag v0.4.1 mit den Patches aus whatsapp/patches/, als verknüpftes Gerät,
 # nur lesend. whatsmeow (das Protokoll) hebt das Skript auf WHATSMEOW_VERSION an, denn der Tag pinnt einen Stand vom
 # 21.08.2026 und WhatsApp ändert sein Protokoll laufend. Neuer Pin oder neue Patches: patch_stand ändert sich, der
-# Assistent bestellt nach dem Update von selbst einen Auftrag „an“, und die Bridge wird neu gebaut (die Kopplung bleibt). Bridge (8080) und Connector (8081) hören nur auf 127.0.0.1, kein nginx, keine Subdomain. Die
+# Assistent bestellt nach dem Update von selbst einen Auftrag „an“, und die Bridge wird neu gebaut (die Kopplung bleibt).
+# Bridge (8080) und Connector (8081) hören nur auf 127.0.0.1, kein nginx, keine Subdomain. Belegt beim ersten Einrichten
+# schon ein anderes Programm einen der Ports, nimmt das Skript den nächsten freien, schreibt ihn in die env-Dateien und
+# meldet beide in /var/lib/pearl-kit/whatsapp/ports (lesbar für alle), dort liest der Assistent nach. Die
 # Nachrichtendatenbank ist mit SQLCipher verschlüsselt. Transkription bleibt aus.
 # Nur für den eigenen Server einer Person: Auf einer Box mit mehreren Personen könnte jeder Linux-User die Bridge
 # auf 127.0.0.1 lesen.
 set -Eeuo pipefail
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen" >&2; exit 1; }
+# assistent-whatsapp.service startet ohne HOME. Die Tests der Bridge lesen es (LoadConfig ruft os.UserHomeDir), ohne
+# HOME scheitert jede Einrichtung über den Assistenten bei „Bridge bauen“.
+export HOME=${HOME:-/root}
 
 KIT=${KIT:-/opt/pearl-kit}
 BRIDGE_VERSION=${BRIDGE_VERSION:-v0.4.1}
@@ -45,7 +51,7 @@ DATA_DIR=/var/lib/whatsapp-mcp
 CONF_DIR=/etc/whatsapp-mcp
 STAND_DIR=/var/lib/pearl-kit/whatsapp
 STAND=$STAND_DIR/stand
-API=http://127.0.0.1:8080/api
+PORTS=$STAND_DIR/ports
 
 person() {   # der eine Assistent auf dem eigenen Server
   local u
@@ -63,8 +69,25 @@ stand() {
 SCHRITT="Start"
 trap 'stand "fehler: Die Einrichtung ist bei „$SCHRITT“ stehen geblieben. Schick /whatsapp_neu, dann versuche ich es noch einmal."' ERR
 
-auth_state() {
-  curl -fsS -m 5 "$API/status" 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("auth_state",""))' 2>/dev/null || true
+env_wert() {   # env_wert bridge.env WHATSAPP_BRIDGE_PORT: Wert aus einer der env-Dateien, sonst leer
+  sed -n "s/^$2=//p" "$CONF_DIR/$1" 2>/dev/null | head -1 || true
+}
+
+belegt() {   # hört schon etwas auf diesem Port?
+  [ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]
+}
+
+freier_port() {   # freier_port <wunsch> [<außer>]: der Wunschport oder der nächste freie darüber, nie <außer>
+  local p=$1
+  while { belegt "$p" || [ "$p" = "${2:-}" ]; } && [ "$p" -lt 65000 ]; do p=$((p + 1)); done
+  echo "$p"
+}
+
+auth_state() {   # ohne bridge.env ist die Bridge nicht eingerichtet: leer
+  local port
+  port=$(env_wert bridge.env WHATSAPP_BRIDGE_PORT)
+  [ -n "$port" ] || return 0
+  curl -fsS -m 5 "http://127.0.0.1:$port/api/status" 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("auth_state",""))' 2>/dev/null || true
 }
 
 patch_stand() {
@@ -85,7 +108,7 @@ bauen() {
   SCHRITT="Programme"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq curl git ca-certificates jq build-essential qrencode >/dev/null
+  apt-get install -y -qq curl git ca-certificates jq build-essential qrencode iproute2 >/dev/null
 
   SCHRITT="Ordner"
   id -u "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$APP_USER"
@@ -147,10 +170,14 @@ bauen() {
 
   SCHRITT="Schlüssel"
   # Einmal erzeugt, nie neu: ein neuer DB-Schlüssel macht die Nachrichten unlesbar, ein neues Token trennt den Assistenten.
+  # Die Ports wählt der erste Lauf, danach gelten die aus den env-Dateien, auch von Hand geänderte.
+  local bp mp neu
   if [ ! -f "$CONF_DIR/bridge.env" ]; then
+    bp=$(freier_port 8080)
+    [ "$bp" = 8080 ] || echo "   Port 8080 ist belegt, die Bridge nimmt $bp"
     cat > "$CONF_DIR/bridge.env" <<ENV
 WHATSAPP_BRIDGE_HOST=127.0.0.1
-WHATSAPP_BRIDGE_PORT=8080
+WHATSAPP_BRIDGE_PORT=$bp
 WHATSAPP_DB_PATH=$DATA_DIR/store/messages.db
 WHATSAPP_MEDIA_PATH=$DATA_DIR/media
 WHATSAPP_BACKUP_PATH=$DATA_DIR/store/backups
@@ -172,16 +199,19 @@ WHATSAPP_ALLOWED_ORIGINS=
 WHATSAPP_AUTO_DOWNLOAD_MEDIA=false
 ENV
   fi
+  bp=$(env_wert bridge.env WHATSAPP_BRIDGE_PORT)
   if [ ! -f "$CONF_DIR/mcp.env" ]; then
+    mp=$(freier_port 8081 "$bp")
+    [ "$mp" = 8081 ] || echo "   Port 8081 ist belegt, der Connector nimmt $mp"
     cat > "$CONF_DIR/mcp.env" <<ENV
 WHATSAPP_MCP_TOKEN=$(openssl rand -hex 32)
 WHATSAPP_MCP_HTTP_HOST=127.0.0.1
-WHATSAPP_MCP_HTTP_PORT=8081
+WHATSAPP_MCP_HTTP_PORT=$mp
 WHATSAPP_MCP_HTTP_PATH=/mcp/
 WHATSAPP_MCP_PUBLIC_URL=
 WHATSAPP_MCP_ALLOWED_HOSTS=
 WHATSAPP_BRIDGE_HOST=127.0.0.1
-WHATSAPP_BRIDGE_PORT=8080
+WHATSAPP_BRIDGE_PORT=$bp
 WHATSAPP_SCRUB_PROMPT_INJECTION=true
 WHATSAPP_AUDIT_LOG=true
 WHATSAPP_AUDIT_LOG_PATH=$DATA_DIR/audit-mcp.log
@@ -189,10 +219,27 @@ WHATSAPP_VAULT_CRM_PATH=
 ENV
   fi
   chmod 600 "$CONF_DIR"/*.env; chown root:root "$CONF_DIR"/*.env
+  # Ältere Einrichtung, deren Port ein anderes Programm hält (der Dienst steht, der Port ist trotzdem belegt): Bridge
+  # oder Connector ziehen auf einen freien um. Die Kopplung liegt in $DATA_DIR und bleibt.
+  mp=$(env_wert mcp.env WHATSAPP_MCP_HTTP_PORT)
+  if ! systemctl is-active -q whatsapp-bridge.service && belegt "$bp"; then
+    neu=$(freier_port "$bp" "$mp")
+    echo "   Port $bp hält ein anderes Programm, die Bridge zieht auf $neu um"
+    sed -i "s/^WHATSAPP_BRIDGE_PORT=.*/WHATSAPP_BRIDGE_PORT=$neu/" "$CONF_DIR/bridge.env" "$CONF_DIR/mcp.env"
+    bp=$neu
+  fi
+  if ! systemctl is-active -q whatsapp-mcp.service && belegt "$mp"; then
+    neu=$(freier_port "$mp" "$bp")
+    echo "   Port $mp hält ein anderes Programm, der Connector zieht auf $neu um"
+    sed -i "s/^WHATSAPP_MCP_HTTP_PORT=.*/WHATSAPP_MCP_HTTP_PORT=$neu/" "$CONF_DIR/mcp.env"
+  fi
   # Das Token für den Assistenten liegt in einem Ordner, der root gehört; im Home der Person schreibt root nichts
   install -d -m 755 "$STAND_DIR"
   sed -n 's/^WHATSAPP_MCP_TOKEN=//p' "$CONF_DIR/mcp.env" > "$STAND_DIR/token.tmp"
   chown "$1:$1" "$STAND_DIR/token.tmp"; chmod 600 "$STAND_DIR/token.tmp"; mv "$STAND_DIR/token.tmp" "$STAND_DIR/token"
+  mp=$(env_wert mcp.env WHATSAPP_MCP_HTTP_PORT)
+  [[ "$bp" =~ ^[0-9]+$ && "$mp" =~ ^[0-9]+$ ]] || { echo "Ports in $CONF_DIR unlesbar: Bridge „$bp“, Connector „$mp“" >&2; exit 1; }
+  printf 'bridge=%s\nmcp=%s\n' "$bp" "$mp" > "$PORTS.tmp" && chmod 644 "$PORTS.tmp" && mv "$PORTS.tmp" "$PORTS"
 
   SCHRITT="Dienste"
   install -m 0644 "$KIT/whatsapp/whatsapp-bridge.service" "$KIT/whatsapp/whatsapp-mcp.service" /etc/systemd/system/
@@ -233,7 +280,7 @@ entfernen() {
   systemctl disable -q --now whatsapp-mcp.service whatsapp-bridge.service 2>/dev/null || true
   rm -f /etc/systemd/system/whatsapp-mcp.service /etc/systemd/system/whatsapp-bridge.service
   systemctl daemon-reload
-  rm -rf "$DATA_DIR" "$CONF_DIR" "$OPT_DIR" "$STAND_DIR/token"
+  rm -rf "$DATA_DIR" "$CONF_DIR" "$OPT_DIR" "$STAND_DIR/token" "$PORTS"
   if id -u "$APP_USER" >/dev/null 2>&1; then userdel "$APP_USER" 2>/dev/null || true; fi
   stand aus
 }

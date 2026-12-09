@@ -23,7 +23,7 @@ den Schritt Lou nur, wenn das nicht klappt. In den Einstellungen ist Lou ein Sch
   POST /brain/teilen               {t, an}        Ordner Brain in Google Drive teilen oder nicht mehr
   POST /einrichten/fertig          {t}            home/ anlegen, der Assistent stellt sich im Chat vor
   GET  /oauth2callback?...         Rückweg von Google, geht an den Google-Dienst der Instanz
-  GET  /whatsapp?t=<wa-link>       WhatsApp verbinden (eigener Link, gilt sieben Tage)
+  GET  /whatsapp?t=<wa-link>       WhatsApp verbinden (eigener Link, gilt eine Stunde)
   GET  /whatsapp/stand?t=<wa-link> Schritt als JSON, beim QR-Code mit Bild
   POST /whatsapp/start             {t}  Einwilligung, der Server richtet die Bridge ein
   POST /whatsapp/sitzung           {initData}  frischer Link für die WhatsApp-Seite aus einem älteren Knopf

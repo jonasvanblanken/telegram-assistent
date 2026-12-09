@@ -1792,6 +1792,64 @@ class EigenerServer(unittest.TestCase):
         self.assertIn('--kits "$NEU_KITS"', anlegen)
         self.assertIn('NEU_KITS="$AUSSTATTUNG"', open(os.path.join(KIT, "box", "selbst.sh"), encoding="utf-8").read())
 
+    def test_whatsapp_bau_mit_home_und_ports(self):
+        skript = open(os.path.join(KIT, "box", "whatsapp.sh"), encoding="utf-8").read()
+        # assistent-whatsapp.service setzt kein HOME, die Tests der Bridge brauchen es (os.UserHomeDir)
+        self.assertLess(skript.index("export HOME=${HOME:-/root}"), skript.index("go test ./..."))
+        self.assertNotIn("8080/api", skript)   # die Adresse der Bridge kommt aus bridge.env
+        self.assertLess(skript.index('"$PORTS.tmp" "$PORTS"'), skript.index('SCHRITT="Dienste"'))
+        self.assertIn('"$STAND_DIR/token" "$PORTS"', skript)   # aus räumt die Ports mit weg
+
+    @unittest.skipUnless(shutil.which("ss"), "ss fehlt")
+    def test_whatsapp_freier_port(self):
+        """Die Hilfsfunktionen aus box/whatsapp.sh unter dessen strengen Regeln, mit zwei belegten Ports p und p+1."""
+        skript = open(os.path.join(KIT, "box", "whatsapp.sh"), encoding="utf-8").read()
+        teil = skript[skript.index("env_wert() {"):skript.index("auth_state() {")]
+        socks = []
+        try:
+            while len(socks) < 2:
+                for s in socks:
+                    s.close()
+                a = socket.socket(); a.bind(("127.0.0.1", 0)); a.listen()
+                socks = [a]
+                p = a.getsockname()[1]
+                if p > 64000:
+                    continue
+                b = socket.socket()
+                try:
+                    b.bind(("127.0.0.1", p + 1)); b.listen()
+                    socks.append(b)
+                except OSError:
+                    b.close()
+            with tempfile.TemporaryDirectory() as t:
+                with open(f"{t}/bridge.env", "w") as f:
+                    f.write(f"WHATSAPP_DB_KEY=x\nWHATSAPP_BRIDGE_PORT={p}\n")
+                lauf = ('set -Eeuo pipefail; trap "echo ERR >&2" ERR; CONF_DIR=$1; eval "$2"; '
+                        'r1=$(freier_port "$3"); echo "$r1 $(freier_port "$3" "$r1") $(env_wert bridge.env WHATSAPP_BRIDGE_PORT) '
+                        '[$(env_wert mcp.env WHATSAPP_MCP_HTTP_PORT)]"')
+                r = subprocess.run(["bash", "-c", lauf, "-", t, teil, str(p)], capture_output=True, text=True)
+        finally:
+            for s in socks:
+                s.close()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        r1, r2, gelesen, fehlt = r.stdout.split()
+        self.assertGreaterEqual(int(r1), p + 2)   # p und p+1 sind belegt
+        self.assertGreater(int(r2), int(r1))      # r1 ist ausgenommen
+        self.assertEqual((gelesen, fehlt), (str(p), "[]"))
+
+    def test_whatsapp_ports_aus_der_datei(self):
+        import kit
+        alt = kit.WA_DIR
+        with tempfile.TemporaryDirectory() as t:
+            kit.WA_DIR = t
+            try:
+                self.assertEqual((kit.wa_port("bridge", 8080), kit.wa_port("mcp", 8081)), (8080, 8081))
+                with open(f"{t}/ports", "w") as f:
+                    f.write("bridge=8090\nmcp=8091\n")
+                self.assertEqual((kit.wa_port("bridge", 8080), kit.wa_port("mcp", 8081)), (8090, 8091))
+            finally:
+                kit.WA_DIR = alt
+
 
 class Abschottung(unittest.TestCase):
     """Was eine eingeschleuste Anweisung nach draußen tragen könnte: WebFetch, /proc, Netz in Codex, Gäste."""
@@ -2204,6 +2262,18 @@ class WhatsApp(Chat, unittest.TestCase):
         self.assertEqual(open(self.a.WA_AUFTRAG).read().strip(), "an")
         os.remove(self.a.WA_AUFTRAG)
         self.assertFalse(self.a.wa_nachziehen())   # gleiche Fassung: nichts zu tun
+        # Zwischen zwei Code-Sätzen (timed_out, fünf Sekunden ohne Code) bleibt die Seite beim QR-Schritt
+        self.a.kit.setze_config("whatsapp", "status", "aus")
+        self.a.update(whatsapp={"was": "an", "seit": time.time() - 60})
+        alt = self.a.wa_laeuft, self.a.wa_stand, self.a.wa_qr
+        self.a.wa_laeuft, self.a.wa_stand, self.a.wa_qr = (lambda: True), (lambda: ("bereit", time.time())), (lambda: "")
+        try:
+            FalschesWhatsApp.zustand = "timed_out"
+            self.assertEqual(self.a.wa_seitenstand(), {"schritt": "qr"})
+            FalschesWhatsApp.zustand = "unauthenticated"   # Bridge startet noch: weiter „baut“
+            self.assertEqual(self.a.wa_seitenstand(), {"schritt": "baut"})
+        finally:
+            self.a.wa_laeuft, self.a.wa_stand, self.a.wa_qr = alt
 
     def test_haekchen_im_onboarding(self):
         web = freier_port()

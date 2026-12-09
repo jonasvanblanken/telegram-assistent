@@ -6,7 +6,7 @@ Jeden Menschen ordnet er einem Bereich zu: Familie, Privat oder Business. Die Vo
 
 ## Einschalten
 
-Wer den Assistenten neu einrichtet, sieht auf der Einrichtungsseite nach Kalender und Mail den Schritt WhatsApp. Bei „Ja, WhatsApp dazu“ baut der Server sofort, der QR-Code kommt im Chat, sobald die Einrichtung durch ist. Bei „Ohne WhatsApp weiter“ oder bei älteren Einrichtungen bietet der Assistent WhatsApp einmal von selbst an, tagsüber und frühestens drei Tage nach der Begrüßung, mit den Knöpfen „WhatsApp verbinden“, „Später“ und „Nein danke“. Ohne Antwort fragt er nach einer Woche ein zweites Mal, danach nur noch auf `/whatsapp`. „WhatsApp verbinden“ öffnet die Seite `/whatsapp` der Einrichtungsseite in Telegram (eigener Link, gilt sieben Tage). Dort stehen Funktionen und Risiken, eingewilligt wird mit „Einverstanden, verbinden“. Dann baut der Server die Verbindung (beim ersten Mal 10 bis 15 Minuten). Sobald der QR-Code da ist, meldet sich der Assistent im Chat mit dem Knopf „QR-Code zeigen“. Die Seite zeigt den Code, er erneuert sich von selbst und verlässt den Server nie. Gescannt wird mit dem Handy unter Verknüpfte Geräte, die Seite muss deshalb auf einem zweiten Bildschirm offen sein, etwa Telegram am Laptop. Nach dem Scan fragt der Assistent, wer eng und wer nah ist und wer zu Familie, Privat oder Business gehört, und legt dazu Notizen an. Der erste Nachtlauf um 02:00 liest 30 Tage zurück.
+Wer den Assistenten neu einrichtet, sieht auf der Einrichtungsseite nach Kalender und Mail den Schritt WhatsApp. Bei „Ja, WhatsApp dazu“ baut der Server sofort, der QR-Code kommt im Chat, sobald die Einrichtung durch ist. Bei „Ohne WhatsApp weiter“ oder bei älteren Einrichtungen bietet der Assistent WhatsApp einmal von selbst an, tagsüber und frühestens drei Tage nach der Begrüßung, mit den Knöpfen „WhatsApp verbinden“, „Später“ und „Nein danke“. Ohne Antwort fragt er nach einer Woche ein zweites Mal, danach nur noch auf `/whatsapp`. „WhatsApp verbinden“ öffnet die Seite `/whatsapp` der Einrichtungsseite in Telegram (eigener Link, gilt eine Stunde, aus Telegram heraus holt sich die Seite einen neuen). Dort stehen Funktionen und Risiken, eingewilligt wird mit „Einverstanden, verbinden“. Dann baut der Server die Verbindung (beim ersten Mal 10 bis 15 Minuten). Sobald der QR-Code da ist, meldet sich der Assistent im Chat mit dem Knopf „QR-Code zeigen“. Die Seite zeigt den Code, er erneuert sich von selbst und verlässt den Server nie. Gescannt wird mit dem Handy unter Verknüpfte Geräte, die Seite muss deshalb auf einem zweiten Bildschirm offen sein, etwa Telegram am Laptop. Wer nur das Handy hat, holt sich auf der Seite mit „Mit Telefonnummer verbinden“ einen achtstelligen Code und tippt ihn unter Verknüpfte Geräte bei „Stattdessen mit Telefonnummer verknüpfen“ ein. Nach dem Scan fragt der Assistent, wer eng und wer nah ist und wer zu Familie, Privat oder Business gehört, und legt dazu Notizen an. Der erste Nachtlauf um 02:00 liest 30 Tage zurück.
 
 - `/whatsapp` zeigt den Stand
 - `/whatsapp_neu` richtet neu ein, etwa wenn das Handy die Verknüpfung gelöst hat
@@ -24,8 +24,8 @@ Nur auf dem eigenen Server (`box/selbst.sh`). Auf einer Box mit mehreren Persone
 
 | Teil | Wo | Was |
 |---|---|---|
-| Bridge | `whatsapp/`, gebaut von `box/whatsapp.sh` | adelaidasofia/whatsapp-mcp v0.4.1 (MIT) mit den Patches aus `whatsapp/patches/`, verknüpftes Gerät, SQLCipher, Port 8080 nur lokal |
-| Connector | `whatsapp/server_http.py` | fünf lesende Werkzeuge mit Bearer-Token, Port 8081 nur lokal |
+| Bridge | `whatsapp/`, gebaut von `box/whatsapp.sh` | adelaidasofia/whatsapp-mcp v0.4.1 (MIT) mit den Patches aus `whatsapp/patches/`, verknüpftes Gerät, SQLCipher, Port 8080 nur lokal (belegt: der nächste freie, steht in `/var/lib/pearl-kit/whatsapp/ports`) |
+| Connector | `whatsapp/server_http.py` | fünf lesende Werkzeuge mit Bearer-Token, Port 8081 nur lokal (wie die Bridge) |
 | Auftrag | `systemd/assistent-whatsapp.path` | der Bot schreibt `~/.local/state/assistent/whatsapp-auftrag`, root baut, Stand in `/var/lib/pearl-kit/whatsapp/stand` |
 | Werkzeug | `werkzeuge/whatsapp.py` | `hole` (Delta je Chat bis zum Lesestand, Warteschlange ab 25 Chats), `pruefe`, `status`, `chats`, `lies`, `einrichten`, `nachziehen`, `abschalten` |
 | Notizen | `home/whatsapp/` aus `vorlage/whatsapp/` | Regeln, Verfahren des Nachtlaufs, Lesestand, Bericht, eine Notiz je Mensch mit Kreis und Bereich, `kontakte.md` mit allen Direktchats (Name, Bereich, letzte Nachricht) |
@@ -39,7 +39,10 @@ Die KI bekommt keinen WhatsApp-Connector. Sie sieht Nachrichtentext nur im Delta
 
 ## Stolperfallen
 
+- `assistent-whatsapp.service` startet ohne HOME, die Tests der Bridge brauchen es (`os.UserHomeDir`). `box/whatsapp.sh` setzt deshalb `HOME=/root`. Bis zum 09.12.2026 fehlte das, jede Einrichtung über `/whatsapp` blieb bei „Bridge bauen“ stehen
+- Hört auf 8080 oder 8081 schon ein anderes Programm, nimmt das Skript beim ersten Einrichten den nächsten freien Port. Hält ein fremdes Programm den Port einer älteren Einrichtung, zieht die Bridge beim nächsten Lauf um, die Kopplung bleibt
+- „Verknüpfen neuer Geräte derzeit nicht möglich“ beim Scannen entscheidet WhatsApp selbst, bevor die Bridge etwas sieht. Bekannte Auslöser: viele Versuche kurz hintereinander (dann ein, zwei Tage Pause und genau ein Versuch) und WhatsApp-Business-Konten, die WhatsApp gerade kontoweise für inoffizielle Geräte sperrt (whatsmeow #1360, offen seit 21.11.2026, Baileys ebenso). Mit dem Kit lässt sich das nicht umgehen
 - Kontaktnamen kommen erst nach einem Neustart der Bridge rund zwei Minuten nach dem Scan an, das Skript macht das selbst
-- Koppeln per Telefonnummer funktioniert mit dieser Bridge nicht, nur der QR-Code
+- Koppeln per Telefonnummer: v0.4.1 schickt als Gerätenamen „Chrome (whatsapp-mcp)“, WhatsApp lehnt das mit 400 ab. Der Patch in `openai-backend.diff` setzt „Chrome (Linux)“ wie upstream ab 6951d5d. Abgelehnte Codes stehen im Log des Assistenten als „WhatsApp: Kopplungscode abgelehnt“
 - Löst das Handy die Verknüpfung, meldet die Prüfung nach dem Nachtlauf das der Person. `/whatsapp_neu` zeigt einen neuen Code
 - Protokoll auf dem Server: `/var/log/assistent-whatsapp.log`

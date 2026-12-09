@@ -5,6 +5,7 @@
 #   * transcription allow-list (upstream defaults to a deny-list)
 #   * read-only REST API: send, presence, media and admin routes answer 403
 #     (nur_lesen.go; the API on 127.0.0.1 has no auth, every local process reaches it)
+#   * pairing by phone number sends "Chrome (Linux)" (v0.4.1 sent "Chrome (whatsapp-mcp)", WhatsApp answers 400)
 # against
 # adelaidasofia/whatsapp-mcp.
 #
@@ -50,6 +51,7 @@ if ! git -C "$REPO" apply --check "$HERE/openai-backend.diff" 2>/dev/null; then
 ERROR: openai-backend.diff does not apply cleanly to this checkout.
 
 Upstream has changed one of the two patched regions:
+  - whatsapp-bridge/auth.go      (the PairPhone display name)
   - whatsapp-bridge/whisper.go   (the transcribeOpenAI stub + the backend switch)
   - whatsapp-bridge/config.go    (the Whisper config block)
   - whatsapp-bridge/server.go    (the delta route + the read-only wrapper)
@@ -66,4 +68,4 @@ MSG
 fi
 
 git -C "$REPO" apply "$HERE/openai-backend.diff"
-echo "    Patches angewendet (Delta-Endpunkt + OpenAI-Backend + Transkriptions-Allow-Liste + nur lesen)"
+echo "    Patches angewendet (Delta-Endpunkt + OpenAI-Backend + Transkriptions-Allow-Liste + nur lesen + Kopplung per Nummer)"
